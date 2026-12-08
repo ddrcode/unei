@@ -1,5 +1,6 @@
 use ropey::Rope;
 
+use crate::core::brackets::{self, Bracket, Tokens};
 use crate::core::buffer::Cursor;
 use crate::core::commands::FindKind;
 use crate::core::text::{
@@ -60,6 +61,9 @@ pub struct MotionCtx<'a> {
     pub tabstop: usize,
     /// Operator targets may sit on the newline (col == line length).
     pub for_operator: bool,
+    /// The grammar's bracket tokens for `%` (#124); `None` matches every
+    /// `()[]{}` character instead.
+    pub brackets: Option<&'a [Bracket]>,
 }
 
 pub struct MotionOutcome {
@@ -83,55 +87,18 @@ fn cls_at(rope: &Rope, i: usize, big: bool) -> CharClass {
     char_class(rope.char(i), big)
 }
 
-/// `%`: the first bracket at or after the cursor on its line, matched to
-/// its partner across the buffer by same-type nesting (plain characters,
-/// no tree-sitter — the rules mandate one mechanism). None if the line has
-/// no bracket or the match is unbalanced.
-fn match_pair(rope: &Rope, cursor: Cursor) -> Option<Cursor> {
-    const PAIRS: [(char, char); 3] = [('(', ')'), ('[', ']'), ('{', '}')];
-    let chars: Vec<char> = line_content(rope, cursor.line).chars().collect();
-    let (bcol, bch) = (cursor.col..chars.len())
-        .map(|c| (c, chars[c]))
-        .find(|(_, c)| PAIRS.iter().any(|(o, cl)| c == o || c == cl))?;
-    let abs = rope.line_to_char(cursor.line) + bcol;
-    let total = rope.len_chars();
-    let to_cursor = |i: usize| {
-        Cursor::new(
-            rope.char_to_line(i),
-            i - rope.line_to_char(rope.char_to_line(i)),
-        )
-    };
-
-    if let Some((open, close)) = PAIRS.iter().find(|(o, _)| *o == bch).copied() {
-        let mut depth = 0i32;
-        for i in abs..total {
-            let c = rope.char(i);
-            if c == open {
-                depth += 1;
-            } else if c == close {
-                depth -= 1;
-                if depth == 0 {
-                    return Some(to_cursor(i));
-                }
-            }
-        }
-        None
-    } else {
-        let (open, close) = PAIRS.iter().find(|(_, cl)| *cl == bch).copied()?;
-        let mut depth = 0i32;
-        for i in (0..=abs).rev() {
-            let c = rope.char(i);
-            if c == close {
-                depth += 1;
-            } else if c == open {
-                depth -= 1;
-                if depth == 0 {
-                    return Some(to_cursor(i));
-                }
-            }
-        }
-        None
-    }
+/// `%`: the first bracket token at or after the cursor on its line, matched
+/// to its partner across the buffer by same-type nesting — the one matcher
+/// the matched-bracket highlight uses too (#124): the grammar's tokens when
+/// the buffer has a grammar, every `()[]{}` character otherwise. None if the
+/// line has no bracket or the match is unbalanced.
+fn match_pair(rope: &Rope, cursor: Cursor, tokens: &Tokens) -> Option<Cursor> {
+    let line_start = rope.line_to_char(cursor.line);
+    let line_end = line_start + line_len(rope, cursor.line);
+    let bracket = tokens.first_in(line_start + cursor.col..line_end)?;
+    tokens
+        .partner(bracket)
+        .map(|at| brackets::cursor_at(rope, at))
 }
 
 pub fn next_word_start(rope: &Rope, abs: usize, big: bool) -> usize {
@@ -489,7 +456,13 @@ pub fn resolve(
             };
             Some(outcome(Cursor::new(cursor.line, col), k))
         }
-        Motion::MatchPair => match_pair(rope, cursor).map(|c| outcome(c, MotionKind::Inclusive)),
+        Motion::MatchPair => {
+            let tokens = match ctx.brackets {
+                Some(all) => Tokens::Grammar(all),
+                None => Tokens::Text(rope),
+            };
+            match_pair(rope, cursor, &tokens).map(|c| outcome(c, MotionKind::Inclusive))
+        }
     }
 }
 
@@ -504,6 +477,7 @@ mod tests {
             last_find: None,
             tabstop: 4,
             for_operator: false,
+            brackets: None,
         }
     }
 

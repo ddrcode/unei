@@ -563,12 +563,15 @@ fn process_motion(ed: &mut Editor, motion: Motion) {
     if let Some(op) = op {
         apply_operator(ed, op, motion, count);
     } else {
+        let id = ed.current_buffer_id();
+        ed.ensure_syntax(id); // `%` reads the grammar's bracket tokens (#124)
         let ctx = MotionCtx {
             rope: &ed.buffer.rope,
             goal: ed.goal,
             last_find: ed.last_find,
             tabstop: OPTIONS.tabstop,
             for_operator: false,
+            brackets: ed.syntax.brackets(id),
         };
         if let Some(out) = motion::resolve(motion, count, ed.cursor, &ctx) {
             ed.cursor = out.cursor;
@@ -674,12 +677,15 @@ fn apply_operator(ed: &mut Editor, op: Op, motion: Motion, count: Option<usize>)
         _ => motion,
     };
 
+    let id = ed.current_buffer_id();
+    ed.ensure_syntax(id); // `d%` and friends match the grammar's brackets (#124)
     let ctx = MotionCtx {
         rope: &ed.buffer.rope,
         goal: ed.goal,
         last_find: ed.last_find,
         tabstop: OPTIONS.tabstop,
         for_operator: true,
+        brackets: ed.syntax.brackets(id),
     };
     let Some(out) = motion::resolve(motion, count, ed.cursor, &ctx) else {
         return;

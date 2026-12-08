@@ -23,7 +23,7 @@ line, and operator-pending — all present and behave as in vim.
 **Motions** (all take counts, all work as operator targets):
 `i k j l` (vim's `k j h l`) and arrows; `0` `^` `$` `Home` `End`;
 `w W b B e E`; `gg` `G` (with a count line number); `{` `}`;
-`f F t T` with `;` `,`; and `%` between matching `()[]{}`.
+`f F t T` with `;` `,`; and `%` between matching brackets — `()[]{}`, plus `<>` where the grammar makes them brackets (Rust generics).
 
 **Operators & edits.** `d c y` over motions, text objects, and counts
 (`2d3w`); `D C Y`; `x X`; `r`; `s S`; `~`; `J` / `gJ` (join, with / without a
@@ -81,6 +81,7 @@ always on; `zz`/`zt`/`zb` and `scrolloff` count display rows.
 | **Registers** | two: a **yank** register (`p`/`P`) and a **cut** register (`Space p`/`Space P`); linewise deletes land in both, charwise deletes only in cut. No named or numbered registers, no history | many named/numbered registers with `"x` |
 | **System clipboard** | yanks mirror out via OSC 52; deletes never do | via `"+`/`"*` or `clipboard` option |
 | **Search dialect** | the Rust `regex` crate; smartcase always on | vim's own regex; `ignorecase`/`smartcase` options |
+| **Matching brackets** | always highlighted, no plugin and no option — from the grammar's bracket tokens, so strings and comments are skipped and Rust's `<…>` generics match while `a < b` is left alone; `%` uses the same matcher; the delimited text objects (`n(`, `a[`) stay textual | the `matchparen` plugin over the syntax; `matchpairs+=<:>` cannot tell `<` from less-than |
 | **Substitute scope** | `:s` acts on the whole file, or the visual selection — no line ranges, no `:%s` | `:s` needs a range; `:%s` for the file |
 | **`Y`** | `y$` (nvim default) | `yy` |
 | **Visual paste** | never clobbers the register | replaces the register |

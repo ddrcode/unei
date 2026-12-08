@@ -30,7 +30,7 @@ The tables live in `src/config/keymap.rs` as data. Leader is **Space**.
 | `gg` `G` | first line, last line (count: `:N`-style goto) |
 | `{` `}` | paragraph back / forward |
 | `f`/`F`/`t`/`T` + char, `;` `,` | find on line, repeat, repeat reversed |
-| `%` | jump to the matching bracket (`()[]{}`); also an operator target (`d%`) |
+| `%` | jump to the matching bracket — the grammar's `()[]{}`, and `<>` where they bracket (Rust generics, HTML tags); without a grammar every bracket character counts; also an operator target (`d%`) |
 
 ### Operators & edits
 

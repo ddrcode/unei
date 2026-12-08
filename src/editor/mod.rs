@@ -1035,6 +1035,32 @@ impl Editor {
         self.syntax.ensure(buf_id, buffer)
     }
 
+    /// The bracket under the cursor and its partner, for the matched-bracket
+    /// highlight (#124) — vim's matchparen rule: the character under the
+    /// cursor, or in insert and replace mode the one just before it. One
+    /// matcher with `%`: the grammar's bracket tokens, or every `()[]{}`
+    /// character when the buffer has no grammar. Reads the syntax cache as it
+    /// stands; the renderer refreshes it first.
+    pub fn bracket_pair(&self) -> Option<(Cursor, Cursor)> {
+        use crate::core::brackets::{self, Tokens};
+        let rope = &self.buffer.rope;
+        let tokens = match self.syntax.brackets(self.current) {
+            Some(all) => Tokens::Grammar(all),
+            None => Tokens::Text(rope),
+        };
+        let here = rope.line_to_char(self.cursor.line) + self.cursor.col;
+        let before = (matches!(self.mode, Mode::Insert | Mode::Replace) && self.cursor.col > 0)
+            .then(|| here - 1);
+        let bracket = tokens
+            .at(here)
+            .or_else(|| before.and_then(|at| tokens.at(at)))?;
+        let partner = tokens.partner(bracket)?;
+        Some((
+            brackets::cursor_at(rope, bracket.at),
+            brackets::cursor_at(rope, partner),
+        ))
+    }
+
     fn live_win_state(&self) -> WinState {
         WinState {
             buf_id: self.current,
