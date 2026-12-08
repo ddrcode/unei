@@ -289,6 +289,20 @@ instead, and a plain `:w` **refuses** rather than overwrite. Then:
 drops them, `:w!` (also `:wq!` `:x!`) overwrites the disk version. There is
 no `:e {path}` — files open through the picker.
 
+## Keyboard layouts
+
+The tables above are written for QWERTY and read by **physical key**: on a Colemak keyboard the same fingers do the same things — the navigation cluster reads `u n e i` on the caps, `Space ;` is `Space p`, `Ctrl+;` is `Ctrl+p`, `Shift+o` opens the command line. Typing is the exception: insert and replace mode, the command line and the picker's query, and the character after `f` `F` `t` `T` `r` take characters as the keyboard sends them.
+
+The OS does not know which layout a QMK keyboard is in, so you tell the editor:
+
+| Keys | Action |
+|---|---|
+| `Space k c` | the keyboard is Colemak now |
+| `Space k q` | the keyboard is QWERTY now |
+| `Space k k` | toggle |
+
+The chord itself is read as sent, so it works from whichever keyboard you have just switched to (`Space e c` is what a Colemak keyboard sends for those physical keys). The statusline shows the layout (`󰬘` QWERTY, `󰬊` Colemak); the default at launch is QWERTY (`OPTIONS.keyboard`).
+
 ## Overlays
 
 - **File picker** — type to filter; `Ctrl+I`/`Ctrl+K` or arrows select; `Enter` opens, `Ctrl+V`/`Ctrl+X` open in vertical/horizontal split; `Ctrl+Enter` creates the typed path (parents included); `Ctrl+U` clears; `Esc` closes. The list is as wide as its longest path needs, up to half the picker, so paths read whole (#114); the directory part is dimmed so the eye lands on the name, and a path that still won't fit keeps its first segment and its name — `grammars/…/tree_sitter/alloc.h`. A **preview pane** shows the selected file's head, syntax-highlighted (scroll-free — open it for more; binary/empty files are noted): beside the list on a wide terminal, underneath it on a narrow one.

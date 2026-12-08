@@ -82,6 +82,7 @@ always on; `zz`/`zt`/`zb` and `scrolloff` count display rows.
 | **System clipboard** | yanks mirror out via OSC 52; deletes never do | via `"+`/`"*` or `clipboard` option |
 | **Search dialect** | the Rust `regex` crate; smartcase always on | vim's own regex; `ignorecase`/`smartcase` options |
 | **Matching brackets** | always highlighted, no plugin and no option — from the grammar's bracket tokens, so strings and comments are skipped and Rust's `<…>` generics match while `a < b` is left alone; `%` uses the same matcher; the delimited text objects (`n(`, `a[`) stay textual | the `matchparen` plugin over the syntax; `matchpairs+=<:>` cannot tell `<` from less-than |
+| **Keyboard layouts** | commands by physical key, typing by layout; `Space k c` / `k q` / `k k` switch, and the chord works from either keyboard | `langmap`, hand-maintained per key, and known to break mappings |
 | **Substitute scope** | `:s` acts on the whole file, or the visual selection — no line ranges, no `:%s` | `:s` needs a range; `:%s` for the file |
 | **`Y`** | `y$` (nvim default) | `yy` |
 | **Visual paste** | never clobbers the register | replaces the register |

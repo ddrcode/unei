@@ -2,6 +2,7 @@
 //! that is the point (see docs/rules.md).
 
 pub mod icons;
+pub mod keyboard;
 pub mod keymap;
 pub mod languages;
 pub mod palette;
@@ -35,6 +36,10 @@ pub struct Options {
     pub resize_step_cols: u16,
     /// Rows a window border moves per `Ctrl+w Alt+i/k` press.
     pub resize_step_rows: u16,
+    /// The layout the keyboard is in at launch (#23); `Space k c` / `Space k q`
+    /// / `Space k k` tell the editor when it changes. Commands follow the
+    /// physical key, typing follows the layout.
+    pub keyboard: keyboard::Layout,
 }
 
 /// Width of the line-number gutter for a buffer of `lines_total` lines
@@ -60,4 +65,5 @@ pub const OPTIONS: Options = Options {
     format_on_save: true,
     format_timeout_ms: 1500,
     yank_flash_ms: 250,
+    keyboard: keyboard::Layout::Qwerty,
 };

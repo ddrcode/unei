@@ -41,7 +41,9 @@ fn modifies(token: Token) -> bool {
     }
 }
 
-pub fn handle_key(ed: &mut Editor, key: Key) {
+/// `key` is the command key (the layout's physical translation, #23); `raw`
+/// is the key as the terminal sent it — only the layout chord reads it.
+pub fn handle_key(ed: &mut Editor, key: Key, raw: Key) {
     match ed.pending.awaiting {
         Awaiting::Find(kind) => {
             ed.pending.awaiting = Awaiting::None;
@@ -165,6 +167,15 @@ pub fn handle_key(ed: &mut Editor, key: Key) {
         }
         Awaiting::Leader => {
             ed.pending.awaiting = Awaiting::None;
+            // the layout chord reads the key as sent — `k` from a QWERTY
+            // keyboard, `e` from a Colemak one, the same physical key — so it
+            // works whichever layout the keyboard is in before the editor is
+            // told (#23)
+            if matches!(raw, Key::Char('k') | Key::Char('e')) {
+                ed.drop_recording();
+                ed.pending.awaiting = Awaiting::Layout;
+                return;
+            }
             match keymap::leader_token(key) {
                 Some(LeaderCmd::BufferList) => {
                     ed.drop_recording();
@@ -199,6 +210,17 @@ pub fn handle_key(ed: &mut Editor, key: Key) {
                 Some(LeaderCmd::DiagPrefix) => ed.pending.awaiting = Awaiting::LeaderD,
                 None => clear_pending(ed),
             }
+        }
+        Awaiting::Layout => {
+            use crate::config::keyboard::Layout;
+            ed.pending.awaiting = Awaiting::None;
+            match raw {
+                Key::Char('c') => ed.set_keyboard(Layout::Colemak),
+                Key::Char('q') => ed.set_keyboard(Layout::Qwerty),
+                Key::Char('k') | Key::Char('e') => ed.set_keyboard(ed.keyboard.toggled()),
+                _ => {}
+            }
+            clear_pending(ed);
         }
         Awaiting::LeaderC => {
             ed.pending.awaiting = Awaiting::None;

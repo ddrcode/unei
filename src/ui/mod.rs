@@ -1143,8 +1143,10 @@ fn draw_statusline(f: &mut Frame, ed: &Editor, view: &WinView, area: Rect) {
                 ra = format!(" ✘{e} ▲{w} ");
             }
         }
+        // the keyboard's layout, as the author's lualine shows it (#23)
         format!(
-            "{ra} {}:{}  {pct}% ",
+            "{ra} {} {}:{}  {pct}% ",
+            ed.keyboard.glyph(),
             view.cursor_line + 1,
             view.cursor_col + 1
         )
