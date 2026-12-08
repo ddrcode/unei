@@ -60,6 +60,50 @@ fn percent_inert_without_brackets() {
     assert_eq!(e.cursor.col, 3); // unmoved
 }
 
+#[test]
+fn percent_jumps_across_rust_generics() {
+    // #124: the grammar's brackets — Rust's `<`…`>` match, `>>` is two of them
+    let mut e = ed("a.rs", "fn f() {\n    let v: Vec<Vec<u8>> = x;\n}\n");
+    feed(&mut e, "k14l"); // the outer '<'
+    assert_eq!((e.cursor.line, e.cursor.col), (1, 14));
+    feed(&mut e, "%");
+    assert_eq!(e.cursor.col, 22, "the outer '>' — the second half of `>>`");
+    feed(&mut e, "%");
+    assert_eq!(e.cursor.col, 14);
+    feed(&mut e, "4l%"); // the inner pair
+    assert_eq!(e.cursor.col, 21);
+}
+
+#[test]
+fn percent_skips_a_bracket_inside_a_string() {
+    let mut e = ed("a.rs", "fn f() {\n    g(\")\", 1);\n}\n");
+    feed(&mut e, "k5l"); // on '(' of g(
+    feed(&mut e, "%");
+    assert_eq!(
+        (e.cursor.line, e.cursor.col),
+        (1, 12),
+        "not the ')' inside the string"
+    );
+}
+
+#[test]
+fn percent_treats_less_than_as_text_in_rust() {
+    // not a bracket, so `%` seeks the first real one on the line, like vim
+    let mut e = ed("a.rs", "fn f() {\n    if a < b { x }\n}\n");
+    feed(&mut e, "k9l"); // on '<'
+    feed(&mut e, "%");
+    assert_eq!((e.cursor.line, e.cursor.col), (1, 17)); // the '}' closing the `{` after it
+}
+
+#[test]
+fn percent_in_plain_text_matches_every_bracket_character() {
+    let mut e = ed("notes.txt", "see (this [one]) ok <b>\n");
+    feed(&mut e, "4l%");
+    assert_eq!(e.cursor.col, 15);
+    feed(&mut e, "5l%"); // on '<': angles are brackets only where a grammar says so
+    assert_eq!(e.cursor.col, 20);
+}
+
 // ---- marks ------------------------------------------------------------
 
 #[test]

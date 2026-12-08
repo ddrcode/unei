@@ -3,6 +3,44 @@
 Append-only log of decisions that shape the implementation. Rules live in
 [rules.md](rules.md); this file records how they get applied.
 
+## 2026-12-08 — Matching brackets: the grammar's tokens, one matcher for `%` and the highlight (ticket #124)
+
+The matched-bracket highlight arrived late for a vim-like editor, and it
+reopened a question `%` had answered the easy way: what is a bracket? `%`
+counted characters — "plain characters, no tree-sitter, the rules mandate
+one mechanism" — which pairs a `(` inside a string with the code around
+it, and cannot touch `<` at all, since a plain `<` is as likely "less
+than". Vim's `matchpairs+=<:>` has mis-highlighted comparisons for decades
+for exactly that reason.
+
+The decision: a bracket is a bracket *token* of the buffer's grammar, and
+`%` and the highlight read one token stream. The highlighter already parses
+every buffer, injection layers included; that parse now also yields the
+tokens — every anonymous `()[]{}` token (a glued opener such as
+SystemVerilog's `'{` or bash's `$(` counts as its bracket), and `<`/`>`
+only where they open and close one named node: Rust's `type_arguments` and
+`type_parameters`, HTML's tags — never an operator, never inside an error
+node. A byte belongs to its deepest layer, so the Rust re-parse of a macro
+body owns its parens and Markdown's block punctuation yields to the inline
+grammar, whose prose parens are tokens too, so `%` keeps working in a
+paragraph. Pairing is vim's same-type nesting over that stream.
+
+"One mechanism" thus reads the other way round from the old `%` comment:
+the grammar is the single authority on what the text *is*, for colours and
+brackets alike. A buffer with no grammar, or one past the highlighter's
+size cap, has no strings or comments to skip, so its stream is every
+bracket character, as `%` always had it — the degenerate case of the same
+matcher, not a second one; angle brackets exist only where a grammar
+vouches for them.
+
+What stayed textual: the delimited text objects (`n(`, `a[`, …). Vim's
+are, and `cn(` inside a comment is a thing people do — a syntax-aware
+object would reach past the comment to the enclosing code. The highlight
+follows matchparen's rule, the bracket under the cursor or in insert mode
+the one just before it, in the focused window only, painted as
+material.nvim paints MatchParen: yellow, bold, no background. Always on,
+no option.
+
 ## 2026-11-24 — Language servers: one generic client, a compiled-in table, a server per language (ticket #118)
 
 slang-server now serves SystemVerilog beside rust-analyzer for Rust. The

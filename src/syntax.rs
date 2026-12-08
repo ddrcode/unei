@@ -12,6 +12,12 @@
 //!
 //! A buffer re-highlights whenever its version changes (checked lazily at
 //! render); unregistered languages render in the default color.
+//!
+//! The same parse yields the buffer's bracket tokens (#124) for `%` and the
+//! matched-bracket highlight: every anonymous `()[]{}` token of every layer,
+//! plus `<`/`>` where they open and close one node (Rust's generics, HTML's
+//! tags) — never an operator, never inside an error node. A byte belongs to
+//! its deepest layer, so a macro body re-parsed as Rust owns its brackets.
 
 use std::collections::HashMap;
 use std::path::Path;
@@ -21,6 +27,7 @@ use streaming_iterator::StreamingIterator;
 use tree_sitter::{Node, Parser, QueryCursor};
 
 use crate::config::languages::{self, LangConfig};
+use crate::core::brackets::{Bracket, PAIRS, TEXT_PAIRS};
 use crate::core::buffer::Buffer;
 use crate::core::text::text_lines;
 use crate::editor::BufId;
@@ -37,6 +44,8 @@ pub type LineSpan = (u32, u32, u16);
 struct Cached {
     version: u64,
     lines: Vec<Vec<LineSpan>>,
+    /// The grammar's bracket tokens, sorted by char offset.
+    brackets: Vec<Bracket>,
 }
 
 #[derive(Default)]
@@ -57,15 +66,26 @@ impl Syntax {
         {
             return true;
         }
-        let lines = highlight(&buffer.rope, lang);
+        let Some((lines, brackets)) = highlight(&buffer.rope, lang) else {
+            self.cache.remove(&id);
+            return false;
+        };
         self.cache.insert(
             id,
             Cached {
                 version: buffer.version(),
                 lines,
+                brackets,
             },
         );
         true
+    }
+
+    /// The grammar's bracket tokens for a buffer (#124), sorted by char
+    /// offset; `None` when the buffer has no grammar (or is too large to
+    /// parse), so the caller matches every bracket character instead.
+    pub fn brackets(&self, id: BufId) -> Option<&[Bracket]> {
+        self.cache.get(&id).map(|c| c.brackets.as_slice())
     }
 
     pub fn line_spans(&self, id: BufId, line: usize) -> &[LineSpan] {
@@ -293,37 +313,173 @@ pub fn highlight_text(text: &str, lang: &str) -> Vec<Vec<LineSpan>> {
         return lines;
     };
     let mut canvas = vec![UNSTYLED; text.len()];
-    paint_layer(text.as_bytes(), config, None, 0, &mut canvas);
+    let mut owner = vec![0u8; text.len()];
+    let mut brackets = Vec::new();
+    paint_layer(
+        text.as_bytes(),
+        config,
+        None,
+        0,
+        &mut canvas,
+        &mut owner,
+        &mut brackets,
+    );
     fold_canvas(text, &canvas, &mut lines);
     lines
 }
 
-/// Highlights a whole buffer into per-line spans. Any failure (or an
-/// oversized buffer) yields no spans — plain rendering, never an error.
-fn highlight(rope: &Rope, lang: &str) -> Vec<Vec<LineSpan>> {
-    let line_count = text_lines(rope);
-    let mut lines: Vec<Vec<LineSpan>> = vec![Vec::new(); line_count];
+/// Highlights a whole buffer into per-line spans and collects its bracket
+/// tokens. `None` for an oversized buffer (or a language without a
+/// configuration): plain rendering and plain bracket matching, never an
+/// error.
+#[allow(clippy::type_complexity)]
+fn highlight(rope: &Rope, lang: &str) -> Option<(Vec<Vec<LineSpan>>, Vec<Bracket>)> {
     if rope.len_bytes() > MAX_HIGHLIGHT_BYTES {
-        return lines;
+        return None;
     }
-    let Some(config) = languages::config_for(lang) else {
-        return lines;
-    };
+    let config = languages::config_for(lang)?;
+    let mut lines: Vec<Vec<LineSpan>> = vec![Vec::new(); text_lines(rope)];
     let source = rope.to_string();
     let mut canvas = vec![UNSTYLED; source.len()];
-    paint_layer(source.as_bytes(), config, None, 0, &mut canvas);
+    let mut owner = vec![0u8; source.len()];
+    let mut raw = Vec::new();
+    paint_layer(
+        source.as_bytes(),
+        config,
+        None,
+        0,
+        &mut canvas,
+        &mut owner,
+        &mut raw,
+    );
     fold_canvas(&source, &canvas, &mut lines);
-    lines
+    Some((lines, bracket_tokens(rope, &owner, raw)))
+}
+
+/// A bracket token as the tree walk finds it: the byte of the bracket
+/// character and the layer depth it came from.
+struct RawBracket {
+    byte: usize,
+    pair: u8,
+    open: bool,
+    depth: u8,
+}
+
+/// Folds the layers' raw tokens into the buffer's token stream: a token
+/// counts only where its layer is the deepest one covering that byte (the
+/// Rust re-parse of a macro body wins over the root's token tree, the inline
+/// layer over Markdown's block punctuation), as char offsets, sorted.
+fn bracket_tokens(rope: &Rope, owner: &[u8], raw: Vec<RawBracket>) -> Vec<Bracket> {
+    let mut out: Vec<Bracket> = raw
+        .into_iter()
+        .filter(|t| owner.get(t.byte) == Some(&t.depth))
+        .map(|t| Bracket {
+            at: rope.byte_to_char(t.byte),
+            pair: t.pair,
+            open: t.open,
+        })
+        .collect();
+    out.sort_by_key(|b| b.at);
+    out.dedup_by_key(|b| b.at);
+    out
+}
+
+/// Which bracket an anonymous token is, `()[]{}` only: the token is the
+/// bracket itself, or a glued opener ending in one (SystemVerilog's `'{`,
+/// bash's `$(` and `${`). Angle brackets are decided structurally instead.
+fn bracket_kind(kind: &str) -> Option<(u8, bool)> {
+    let plain = &PAIRS[..TEXT_PAIRS];
+    let is_bracket = |c: char| plain.iter().any(|&(o, c2)| c == o || c == c2);
+    if kind.chars().filter(|&c| is_bracket(c)).count() != 1 {
+        return None;
+    }
+    let last = kind.chars().last()?;
+    if let Some(i) = plain.iter().position(|&(o, _)| o == last) {
+        return Some((i as u8, true));
+    }
+    if kind.chars().count() == 1
+        && let Some(i) = plain.iter().position(|&(_, c)| c == last)
+    {
+        return Some((i as u8, false));
+    }
+    None
+}
+
+/// `<` or `>` as a bare anonymous token: `Some(true)` for the opener.
+fn angle(node: Node) -> Option<bool> {
+    if node.is_named() || node.is_missing() || node.start_byte() >= node.end_byte() {
+        return None;
+    }
+    match node.kind() {
+        "<" => Some(true),
+        ">" => Some(false),
+        _ => None,
+    }
+}
+
+/// Walks one layer's tree for bracket tokens: every anonymous `()[]{}`
+/// token (missing ones — zero-width error repairs — excluded), and the
+/// `<`…`>` that are the first and last child of a named, non-error node.
+fn collect_brackets(root: Node, depth: u8, out: &mut Vec<RawBracket>) {
+    let mut cur = root.walk();
+    loop {
+        let node = cur.node();
+        if node.is_named() {
+            let n = node.child_count();
+            if !node.is_error()
+                && n >= 2
+                && let (Some(first), Some(last)) = (node.child(0), node.child(n - 1))
+                && angle(first) == Some(true)
+                && angle(last) == Some(false)
+            {
+                let pair = TEXT_PAIRS as u8;
+                for (tok, open) in [(first, true), (last, false)] {
+                    out.push(RawBracket {
+                        byte: tok.start_byte(),
+                        pair,
+                        open,
+                        depth,
+                    });
+                }
+            }
+        } else if !node.is_missing()
+            && node.start_byte() < node.end_byte()
+            && let Some((pair, open)) = bracket_kind(node.kind())
+        {
+            // a glued opener's bracket is its last byte (`'{` → the `{`)
+            out.push(RawBracket {
+                byte: node.end_byte() - 1,
+                pair,
+                open,
+                depth,
+            });
+        }
+        if cur.goto_first_child() {
+            continue;
+        }
+        loop {
+            if cur.goto_next_sibling() {
+                break;
+            }
+            if !cur.goto_parent() {
+                return;
+            }
+        }
+    }
 }
 
 /// Parses (a region of) the source with one language and paints its
-/// captures, then recurses into its injections.
+/// captures, then recurses into its injections. Along the way it claims the
+/// layer's bytes in `owner` (deepest layer wins) and collects the layer's
+/// bracket tokens into `brackets`.
 fn paint_layer(
     source: &[u8],
     config: &'static LangConfig,
     ranges: Option<&[tree_sitter::Range]>,
     depth: usize,
     canvas: &mut [u16],
+    owner: &mut [u8],
+    brackets: &mut Vec<RawBracket>,
 ) {
     if depth >= MAX_DEPTH {
         return;
@@ -340,6 +496,13 @@ fn paint_layer(
     let Some(tree) = parser.parse(source, None) else {
         return;
     };
+    if let Some(ranges) = ranges {
+        for r in ranges {
+            let (s, e) = (r.start_byte.min(owner.len()), r.end_byte.min(owner.len()));
+            owner[s..e].fill(depth as u8);
+        }
+    }
+    collect_brackets(tree.root_node(), depth as u8, brackets);
 
     // captures sorted so parents paint before children (start asc, end desc);
     // later query patterns override earlier ones on identical ranges
@@ -442,7 +605,15 @@ fn paint_layer(
     }
     for (language, ranges) in jobs {
         if let Some(inner) = languages::config_for(&language) {
-            paint_layer(source, inner, Some(&ranges), depth + 1, canvas);
+            paint_layer(
+                source,
+                inner,
+                Some(&ranges),
+                depth + 1,
+                canvas,
+                owner,
+                brackets,
+            );
         }
     }
 }
@@ -524,4 +695,85 @@ fn fold_canvas(source: &str, canvas: &[u16], lines: &mut [Vec<LineSpan>]) {
         col += 1;
     }
     flush(lines, line, run_start, col, run_style);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The bracket tokens of `src` drawn in place: a bracket character where
+    /// the grammar says there is a bracket token, a space elsewhere.
+    fn picture(lang: &str, src: &str) -> String {
+        let rope = Rope::from_str(src);
+        let (_, brackets) = highlight(&rope, lang).expect("highlighted");
+        let mut out: Vec<char> = src
+            .chars()
+            .map(|c| if c == '\n' { '\n' } else { ' ' })
+            .collect();
+        for b in brackets {
+            let (open, close) = PAIRS[b.pair as usize];
+            assert_eq!(out[b.at], ' ', "two tokens at {}", b.at);
+            out[b.at] = if b.open { open } else { close };
+        }
+        out.into_iter().collect()
+    }
+
+    fn assert_picture(lang: &str, src: &str, want: &str) {
+        let got = picture(lang, src);
+        for (n, (g, w)) in got.lines().zip(want.lines()).enumerate() {
+            assert_eq!(g.trim_end(), w.trim_end(), "line {n} of:\n{src}");
+        }
+        assert_eq!(got.lines().count(), want.lines().count());
+    }
+
+    #[test]
+    fn rust_generics_are_brackets_and_comparisons_are_not() {
+        assert_picture(
+            "rust",
+            "fn f(v: Vec<Vec<u8>>) -> bool { v.len() < 3 && 4 > 2 }\n",
+            "    (      <   <  >>)         {      ()              }\n",
+        );
+    }
+
+    #[test]
+    fn brackets_in_strings_and_comments_are_text_and_a_macro_body_is_counted_once() {
+        assert_picture(
+            "rust",
+            "fn f() {\n    let s = \"(\"; // (\n    println!(\"(\", (1));\n}\n",
+            "    () {\n\n            (     ( ))\n}\n",
+        );
+    }
+
+    #[test]
+    fn markdown_prose_and_links_have_brackets_and_a_fence_speaks_its_language() {
+        assert_picture(
+            "markdown",
+            "A [l](u) (aside) a < b > c.\n\n```rust\nlet v: Vec<u8> = f(1);\n```\n",
+            "  [ ]( ) (     )           \n\n\n          <  >    ( )\n\n",
+        );
+    }
+
+    #[test]
+    fn systemverilog_glued_openers_count_as_their_bracket() {
+        assert_picture(
+            "systemverilog",
+            "module m #(parameter W = 8) (input logic [W-1:0] a);\n  assign b = a < 2 ? '{1, 2} : {a[0], a[1]};\nendmodule\n",
+            "          (               ) (            [     ]  )\n                      {    }   { [ ]   [ ]}\n\n",
+        );
+    }
+
+    #[test]
+    fn html_tags_pair_their_angles() {
+        assert_picture(
+            "html",
+            "<div class=\"a\"><br/>hi</div>\n",
+            "<             >              \n",
+        );
+    }
+
+    #[test]
+    fn an_oversized_buffer_has_no_grammar_tokens() {
+        let rope = Rope::from_str(&"(".repeat(MAX_HIGHLIGHT_BYTES + 1));
+        assert!(highlight(&rope, "rust").is_none());
+    }
 }

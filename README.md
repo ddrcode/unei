@@ -22,6 +22,7 @@ This project takes the other road. Thanks to AI-assisted development it became p
 
 - Modal editing: normal, insert, visual (char / line / **block**, with block-change replication), command line
 - Vim grammar: operators `d c y` × motions × counts, `f/t` finds, undo/redo as single units, dot-repeat, registers (char / line / block), yank flash
+- **Matching brackets**: the partner of the bracket under the cursor lights up, and `%` jumps to it — both read the grammar's bracket *tokens*, so a `(` inside a string or a comment is text, and Rust's `<…>` generics match while `a < b` never does. Vim's `matchpairs` could not tell those apart
 - **Buffers**: `Ctrl+^` alternate, a buffers picker with preview (`Space b`), vim-style numbering
 - **Splits**: vim/tmux hybrid — `Ctrl+w` chord, tmux-style resizing, zoom, layout flip; per-window statuslines
 - **Fuzzy file picker** (`Ctrl+P`): gitignore-aware listing (dotfiles included, `.git/` never), nucleo matching, paths shown whole with the directory dimmed, a syntax-highlighted preview of the selected file (beside the list, or under it on a narrow terminal), open-in-split, create-file-with-parents

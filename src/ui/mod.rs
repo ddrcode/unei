@@ -686,6 +686,12 @@ fn draw_text(f: &mut Frame, ed: &Editor, view: &WinView, area: Rect) {
     let height = area.height as usize;
     let text_w = area.width.saturating_sub(gutter_w) as usize;
     let mut rows: Vec<Line> = Vec::with_capacity(height);
+    // the matched bracket pair follows the focused cursor only (#124)
+    let pair = if view.focused {
+        ed.bracket_pair()
+    } else {
+        None
+    };
 
     // one buffer line may fill several display rows (soft wrap, #9): walk
     // lines from the top and emit their rows until the window is full
@@ -742,6 +748,13 @@ fn draw_text(f: &mut Frame, ed: &Editor, view: &WinView, area: Rect) {
         } else {
             None
         };
+        let brackets = match pair {
+            Some((a, b)) => [
+                (a.line == line_idx).then_some(a.col as u32),
+                (b.line == line_idx).then_some(b.col as u32),
+            ],
+            None => [None, None],
+        };
         let inks = LineInks {
             syntax: syntax_spans,
             diags: diag_spans,
@@ -749,6 +762,7 @@ fn draw_text(f: &mut Frame, ed: &Editor, view: &WinView, area: Rect) {
             sel_bg,
             search: &search_spans,
             search_current,
+            brackets,
             line_bg,
             focused: view.focused,
         };
@@ -852,6 +866,8 @@ struct LineInks<'a> {
     /// hlsearch spans on this line, with the current match singled out.
     search: &'a [(u32, u32)],
     search_current: Option<(u32, u32)>,
+    /// The matched bracket pair's char offsets on this line (#124).
+    brackets: [Option<u32>; 2],
     line_bg: ratatui::style::Color,
     focused: bool,
 }
@@ -965,6 +981,7 @@ fn styled_visible(
         sel_bg,
         search,
         search_current,
+        brackets,
         line_bg,
         focused,
     } = *inks;
@@ -1042,6 +1059,14 @@ fn styled_visible(
             style_at(this_off).bg(palette::SEARCH_BG)
         } else {
             style_at(this_off)
+        };
+        // MatchParen over everything: the pair reads through a selection too
+        let style = if brackets.contains(&Some(off32)) {
+            style
+                .fg(ink(palette::MATCH_PAREN_FG))
+                .add_modifier(Modifier::BOLD)
+        } else {
+            style
         };
         if style != run_style && !run.is_empty() {
             out.push(Span::styled(std::mem::take(&mut run), run_style));
