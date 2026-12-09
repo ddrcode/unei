@@ -60,6 +60,9 @@ pub enum Awaiting {
     TextObject {
         around: bool,
     },
+    /// `<leader>k…` — the keyboard-layout chord (#23): `c` Colemak, `q`
+    /// QWERTY, `k` toggle.
+    Layout,
 }
 
 #[derive(Debug, Default)]
@@ -177,6 +180,9 @@ pub struct Editor {
     pub buffer: Buffer,
     pub cursor: Cursor,
     pub mode: Mode,
+    /// The layout the keyboard is in (#23): commands are read by physical
+    /// key, typing as sent. `Space k …` changes it.
+    pub keyboard: crate::config::keyboard::Layout,
     pub goal: Option<usize>,
     pub pending: Pending,
     /// The yank register: written by y, read by p/P (and visual paste).
@@ -322,6 +328,7 @@ impl Editor {
             buffer: first,
             cursor: Cursor::default(),
             mode: Mode::Normal,
+            keyboard: OPTIONS.keyboard,
             goal: None,
             pending: Pending::default(),
             yank_reg: None,
@@ -1286,7 +1293,14 @@ impl Editor {
         })
     }
 
-    pub fn handle_key(&mut self, key: Key) {
+    pub fn handle_key(&mut self, raw: Key) {
+        // commands follow the physical key, text follows the layout (#23);
+        // a replayed change was recorded already translated
+        let key = if self.replaying {
+            raw
+        } else {
+            self.command_key(raw)
+        };
         if self.mode != Mode::Command {
             self.message = None;
         }
@@ -1325,7 +1339,7 @@ impl Editor {
 
         let version_before = self.buffer.version();
         match self.mode {
-            Mode::Normal | Mode::Visual(_) => normal::handle_key(self, key),
+            Mode::Normal | Mode::Visual(_) => normal::handle_key(self, key, raw),
             Mode::Insert | Mode::Replace => insert::handle_key(self, key),
             Mode::Command => cmdline::handle_key(self, key),
         }
@@ -1349,6 +1363,33 @@ impl Editor {
 
         self.clamp_cursor();
         self.scroll_to_cursor();
+    }
+
+    /// A key as a command reads it (#23): under Colemak, the character on
+    /// the same physical key in QWERTY — unless the key is text, which the
+    /// layout owns: typing in insert and replace mode, the command line and
+    /// the picker's query, and the character after `f` `F` `t` `T` `r`.
+    /// Ctrl and Alt chords are always commands.
+    fn command_key(&self, key: Key) -> Key {
+        match key {
+            Key::Ctrl(c) => Key::Ctrl(self.keyboard.physical(c)),
+            Key::Alt(c) => Key::Alt(self.keyboard.physical(c)),
+            Key::Char(c) if !self.typing() => Key::Char(self.keyboard.physical(c)),
+            other => other,
+        }
+    }
+
+    /// Whether the next plain character is text rather than a command.
+    fn typing(&self) -> bool {
+        self.file_picker.is_some()
+            || matches!(self.mode, Mode::Insert | Mode::Replace | Mode::Command)
+            || matches!(self.pending.awaiting, Awaiting::Find(_) | Awaiting::Replace)
+    }
+
+    /// The keyboard changed layout (#23): commands read by its keys from now on.
+    pub(crate) fn set_keyboard(&mut self, layout: crate::config::keyboard::Layout) {
+        self.keyboard = layout;
+        self.msg(format!("keyboard: {}", layout.name()));
     }
 
     pub(crate) fn repeat_last_change(&mut self, count: Option<usize>) {
@@ -2600,6 +2641,7 @@ impl Editor {
             Awaiting::LeaderC => s.push_str("␣c"),
             Awaiting::LeaderR => s.push_str("␣r"),
             Awaiting::LeaderD => s.push_str("␣d"),
+            Awaiting::Layout => s.push_str("␣k"),
         }
         s
     }

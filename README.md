@@ -23,6 +23,7 @@ This project takes the other road. Thanks to AI-assisted development it became p
 - Modal editing: normal, insert, visual (char / line / **block**, with block-change replication), command line
 - Vim grammar: operators `d c y` × motions × counts, `f/t` finds, undo/redo as single units, dot-repeat, registers (char / line / block), yank flash
 - **Matching brackets**: the partner of the bracket under the cursor lights up, and `%` jumps to it — both read the grammar's bracket *tokens*, so a `(` inside a string or a comment is text, and Rust's `<…>` generics match while `a < b` never does. Vim's `matchpairs` could not tell those apart
+- **Two layouts, one muscle memory**: the author types Colemak and drives the editor with QWERTY habits — every command, leader and Ctrl chord sits on its *physical* key (the IJKL cluster reads UNEI on Colemak caps), while insert mode, the command line and `f`/`r` targets take characters as typed. `Space k c` / `Space k q` tell the editor which layout the keyboard is in, from either keyboard; the statusline shows it
 - **Buffers**: `Ctrl+^` alternate, a buffers picker with preview (`Space b`), vim-style numbering
 - **Splits**: vim/tmux hybrid — `Ctrl+w` chord, tmux-style resizing, zoom, layout flip; per-window statuslines
 - **Fuzzy file picker** (`Ctrl+P`): gitignore-aware listing (dotfiles included, `.git/` never), nucleo matching, paths shown whole with the directory dimmed, a syntax-highlighted preview of the selected file (beside the list, or under it on a narrow terminal), open-in-split, create-file-with-parents
@@ -70,7 +71,7 @@ cargo build --release
 ./target/release/unei foo.rs bar.md
 ```
 
-Best experienced in Kitty. On macOS add `macos_option_as_alt left` to kitty.conf, otherwise Option+letter composes a character and the `Alt`+letter chords (resize, split-and-project) never reach the editor; `Alt`+arrows work either way. Under tmux, italics and instant-Esc depend on your tmux terminfo (`tmux-256color` recommended).
+Best experienced in Kitty. On macOS add `macos_option_as_alt left` to kitty.conf, otherwise Option+letter composes a character and the `Alt`+letter chords (resize, split-and-project) never reach the editor; `Alt`+arrows work either way. Under tmux, italics and instant-Esc depend on your tmux terminfo (`tmux-256color` recommended); yank reaches the system clipboard only with `set -s set-clipboard on`, and the Colemak `Ctrl+;` needs the three lines under *Keyboard layouts* in [docs/keymap.md](docs/keymap.md).
 
 The release binary is built for the machine that compiles it (`.cargo/config.toml` sets `target-cpu=native`), so it is not portable — install it with `cargo install --path .` from inside the repo, where Cargo can see that file. `cargo run --release --example perf_probe` times the editor's hot paths; the build profile is whatever that probe says is fastest, which on an M2 turned out to be the plain defaults (see [docs/decisions.md](docs/decisions.md)).
 
@@ -80,7 +81,7 @@ Personal daily driver for Rust, Markdown, and 6502 assembly. Development is tick
 
 ## The name
 
-The same four keys, a different keyboard. Navigation here is **IJKL** — `i` up, `k` down, `j` left, `l` right — and if you type those four physical keys on a [Colemak](https://colemak.com) layout, they spell **unei** (QWERTY `I J K L` sit where Colemak types `U N E I`). Colemak support is on the roadmap; the name got there first. It also reads as 運営 — Japanese *un'ei*, "operations," the running of a thing — and keeps company with the author's other project, Maiko.
+The same four keys, a different keyboard. Navigation here is **IJKL** — `i` up, `k` down, `j` left, `l` right — and if you type those four physical keys on a [Colemak](https://colemak.com) layout, they spell **unei** (QWERTY `I J K L` sit where Colemak types `U N E I`). Colemak is in — `Space k c` tells the editor the keyboard switched, and every command stays on its physical key while typing follows the layout; the name got there first. It also reads as 運営 — Japanese *un'ei*, "operations," the running of a thing — and keeps company with the author's other project, Maiko.
 
 ## Docs
 

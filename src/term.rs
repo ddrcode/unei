@@ -1,4 +1,5 @@
-//! Terminal lifecycle: raw mode, alternate screen, Kitty keyboard protocol,
+//! Terminal lifecycle: raw mode, alternate screen, the Kitty keyboard
+//! protocol (xterm's modifyOtherKeys where that is not taken — under tmux),
 //! a panic-safe restore path — and the Kitty-flavored ratatui backend that
 //! renders real undercurl for warning diagnostics.
 //!
@@ -52,6 +53,14 @@ pub fn init() -> Result<Terminal<KittyBackend<Stdout>>> {
             PushKeyboardEnhancementFlags(KeyboardEnhancementFlags::DISAMBIGUATE_ESCAPE_CODES)
         )?;
         ENHANCED.store(true, Ordering::SeqCst);
+    } else {
+        // Not kitty on the other end but something in between — tmux — which
+        // ignores the kitty protocol and speaks only xterm's modifyOtherKeys.
+        // Mode 1 gives an escape sequence to the chords the legacy encoding
+        // cannot carry at all (Ctrl+; is the picker on a Colemak keyboard)
+        // and leaves every other key as it was. Kitty itself ignores the
+        // request, so it is not sent where the kitty protocol was taken.
+        execute!(stdout, Print(MODIFY_OTHER_KEYS_ON))?;
     }
     ACTIVE.store(true, Ordering::SeqCst);
     Ok(Terminal::new(KittyBackend::new(io::stdout()))?)
@@ -83,6 +92,12 @@ const UNDERLINE_ERROR: &str = "\x1b[4:1m\x1b[58:2::240:113:120m";
 /// Warning underline (curly, yellow) — the Kitty flex from the rules.
 const UNDERLINE_WARN: &str = "\x1b[4:3m\x1b[58:2::255:203:107m";
 const UNDERLINE_OFF: &str = "\x1b[4:0m\x1b[59m";
+
+/// xterm's modifyOtherKeys, mode 1 and off. Through tmux, mode 1 turns
+/// Ctrl+; into `CSI 59;5u` (`extended-keys-format csi-u`; crossterm does not
+/// read the xterm form `CSI 27;5;59~`) and touches nothing else.
+const MODIFY_OTHER_KEYS_ON: &str = "\x1b[>4;1m";
+const MODIFY_OTHER_KEYS_OFF: &str = "\x1b[>4;0m";
 
 impl<W: Write> Backend for KittyBackend<W> {
     fn draw<'a, I>(&mut self, content: I) -> io::Result<()>
@@ -215,6 +230,8 @@ pub fn restore() {
     let mut stdout = io::stdout();
     if ENHANCED.swap(false, Ordering::SeqCst) {
         let _ = queue!(stdout, PopKeyboardEnhancementFlags);
+    } else {
+        let _ = queue!(stdout, Print(MODIFY_OTHER_KEYS_OFF));
     }
     let _ = execute!(
         stdout,

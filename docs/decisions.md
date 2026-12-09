@@ -3,6 +3,49 @@
 Append-only log of decisions that shape the implementation. Rules live in
 [rules.md](rules.md); this file records how they get applied.
 
+## 2026-12-08 — Keyboard layouts: commands by physical key, typing by layout (ticket #23)
+
+The author touch-types Colemak and drives the editor by QWERTY muscle
+memory — the ticket's rule: typing follows the layout, shortcuts do not,
+leader and Ctrl chords included. The keyboard (QMK) swaps layouts in
+firmware, so the OS and the terminal only ever see characters; the editor
+has to be told.
+
+The decision: one translation, at the top of `handle_key`. A key that is a
+command is read as the QWERTY character on the same physical key
+(`config/keyboard.rs`: the classic Colemak table inverted — the very table
+of the author's nvim shim); a key that is text passes as sent. Text is
+insert and replace mode, the command line and the picker's query, and the
+character after `f` `F` `t` `T` `r` — the one place a normal-mode key names
+a character in the buffer. Marks and text-object keys are commands. Ctrl
+and Alt chords are always commands. Dot-repeat records the translated keys
+and replays them untranslated, so a change repeats as the command it was,
+whatever the keyboard does meanwhile.
+
+The switch chord, `Space k c` / `k q` / `k k`, is the one thing read raw:
+the moment it matters is the moment the editor's idea of the layout is
+wrong, so it matches the keys as sent from either keyboard — `k` from
+QWERTY, `e` from Colemak, the same physical key — and `Space e` stays
+unbound for it. The statusline carries lualine's glyphs. The launch default
+is QWERTY, an `OPTIONS` entry. Not done: raw HID from the keyboard, which
+could tell the editor itself; the ticket keeps it for later.
+
+Through tmux (found in the field test, 2026-12-09): tmux 3.8 does not speak
+the kitty keyboard protocol and kitty 0.47 ignores xterm's modifyOtherKeys,
+so all tmux ever hears is kitty's legacy encoding, in which `Ctrl+;` is a
+bare `;` — and on a Colemak keyboard `;` is `p`: the chord pasted. The
+editor's part is small: where the kitty flags are not taken (`term.rs`), it
+requests modifyOtherKeys mode 1, which gives escape sequences only to the
+chords legacy encoding cannot carry and leaves every other key as it was,
+and resets it on exit. The rest is configuration, in keymap.md: kitty must
+be told to send that one chord in CSI u form, and tmux to relay extended
+keys as csi-u — crossterm reads no other extended form. Rejected: pushing
+the kitty flags at kitty through tmux's passthrough (kitty would then send
+Esc as `CSI 27 u`, which tmux does not parse — every pane loses Esc), and
+a kitty map that sends Ctrl+p's byte for `Ctrl+;` (one layout's translation
+wired into the terminal for every program, whatever the editor's switch
+says).
+
 ## 2026-12-08 — Matching brackets: the grammar's tokens, one matcher for `%` and the highlight (ticket #124)
 
 The matched-bracket highlight arrived late for a vim-like editor, and it
