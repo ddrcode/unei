@@ -20,7 +20,7 @@ The crate is a library (headless, fully testable editor core) plus a thin binary
 - `lsp/` — hand-rolled generic LSP client (reader thread + channel, utf-8 positions = byte columns), one instance per server in `config/servers.rs` (rust-analyzer, slang-server); a request goes out only when `initialize` advertised its provider, because a server may never answer a method it doesn't know. `editor/analyzer.rs` is the glue (byte↔char conversion lives ONLY there; clients are routed by the file's language). Main loop polls at 30ms for server messages.
 - `term.rs` also hosts the custom ratatui backend: RAPID_BLINK/SLOW_BLINK modifier bits are repurposed as red-straight/yellow-curly diagnostic underlines (Kitty SGR 4:3 + 58); it never emits a control byte inside a cell (a CR there moves the terminal cursor — the source view shows control characters as `␍`-style pictures via `core::text::visible`).
 - `ui/` — Ratatui rendering only; reads editor state, never mutates semantics.
-- `term.rs` — terminal lifecycle (raw mode, Kitty keyboard protocol, panic-safe restore).
+- `term.rs` — terminal lifecycle (raw mode, Kitty keyboard protocol — or xterm's modifyOtherKeys mode 1 where the kitty flags are not taken, i.e. under tmux, which otherwise never relays `Ctrl+;`; panic-safe restore).
 
 Tests live in module `#[cfg(test)]` blocks and `tests/editing.rs` (golf-style: buffer + keys → expected buffer). Every behavior change should come with golf tests; remember the IJKL layout when writing key specs.
 

@@ -30,6 +30,22 @@ unbound for it. The statusline carries lualine's glyphs. The launch default
 is QWERTY, an `OPTIONS` entry. Not done: raw HID from the keyboard, which
 could tell the editor itself; the ticket keeps it for later.
 
+Through tmux (found in the field test, 2026-12-09): tmux 3.8 does not speak
+the kitty keyboard protocol and kitty 0.47 ignores xterm's modifyOtherKeys,
+so all tmux ever hears is kitty's legacy encoding, in which `Ctrl+;` is a
+bare `;` — and on a Colemak keyboard `;` is `p`: the chord pasted. The
+editor's part is small: where the kitty flags are not taken (`term.rs`), it
+requests modifyOtherKeys mode 1, which gives escape sequences only to the
+chords legacy encoding cannot carry and leaves every other key as it was,
+and resets it on exit. The rest is configuration, in keymap.md: kitty must
+be told to send that one chord in CSI u form, and tmux to relay extended
+keys as csi-u — crossterm reads no other extended form. Rejected: pushing
+the kitty flags at kitty through tmux's passthrough (kitty would then send
+Esc as `CSI 27 u`, which tmux does not parse — every pane loses Esc), and
+a kitty map that sends Ctrl+p's byte for `Ctrl+;` (one layout's translation
+wired into the terminal for every program, whatever the editor's switch
+says).
+
 ## 2026-12-08 — Matching brackets: the grammar's tokens, one matcher for `%` and the highlight (ticket #124)
 
 The matched-bracket highlight arrived late for a vim-like editor, and it
